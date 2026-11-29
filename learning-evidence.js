@@ -95,11 +95,15 @@
 function mountNative(config,m){
 "use strict";
 const id=config.id,params=new URLSearchParams(location.search),t=(a,b)=>language==="es"?a:b;
-let language=config.fixedLanguage||((params.get("hubLang")||params.get("lang")||document.documentElement.lang||"en").toLowerCase().startsWith("es")?"es":"en");
+const requestedLanguage=[params.get("hubLang"),params.get("lang")].find(v=>v==="es"||v==="en")||null;
+const languageRoutes={"es":"https://aug79-droid.github.io/biodivertrivial-airbus/","en":"https://aug79-droid.github.io/biodivertrivial-airbus-en/"};
+let language=(languageRoutes?config.fixedLanguage:null)||requestedLanguage||config.fixedLanguage||(document.documentElement.lang==="es"?"es":"en");
+function assessmentLanguageURL(next){const target=new URL(languageRoutes?.[next]||location.href,location.href);if(languageRoutes){for(const [k,v] of params)if(k!=="hubLang"&&k!=="lang")target.searchParams.set(k,v);}target.searchParams.set("hubLang",next);target.searchParams.set("lang",next);return target.href;}
+if(languageRoutes&&requestedLanguage&&requestedLanguage!==language){location.replace(assessmentLanguageURL(requestedLanguage));return;}
 const measured=m.measured(id),key=m.KEY+".native."+id;
 let records=[],session,storageOK=true,eligible=false,seenNonFinal=false,dialogMode="",finalSignal=false,prompted=false;
 const read=()=>{try{const raw=localStorage.getItem(key);return raw?m.parse(JSON.parse(raw)):[];}catch{storageOK=false;return [];}};
-records=read();const compatible=records.filter(s=>!config.fixedLanguage||s.language===config.fixedLanguage);session=[...compatible].reverse().find(s=>s.outcome===null)||[...compatible].reverse()[0]||null;
+records=read();const compatible=records.filter(s=>s.language===language);session=[...compatible].reverse().find(s=>s.outcome===null)||[...compatible].reverse()[0]||null;
 if(session)language=session.language;
 const uid=()=>crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,"0")).join("-");
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
@@ -121,7 +125,7 @@ function save(next){
 function transition(event){save(m.transition(session,event));}
 function startFresh(){session=m.newSession(id,language,uid());eligible=false;seenNonFinal=false;finalSignal=false;prompted=false;show("pre");}
 function close(){if(dialog.open)dialog.close();dialogMode="";updateDock();}
-dialog.addEventListener("cancel",e=>{if(dialogMode==="pre"||dialogMode==="pre-review"){e.preventDefault();return;}dialogMode="";updateDock();});
+dialog.addEventListener("cancel",e=>{if(dialogMode==="language"||dialogMode==="pre"||dialogMode==="pre-review"){e.preventDefault();return;}dialogMode="";updateDock();});
 const terminal=()=>{
  if(finalSignal)return true;
  if(!config.selector)return false;
@@ -172,13 +176,15 @@ function reviewAnswers(phase,parent){
    list.append(item);
  });parent.append(list);
 }
+function chooseAssessmentLanguage(next){if(next!==language||!requestedLanguage){location.assign(assessmentLanguageURL(next));return;}if(dialogMode==="language")show("pre");}
+function languageControls(){const row=el("div",undefined,"actions assessment-languages");row.setAttribute("aria-label","Idioma / Language");for(const [code,label] of [["es","Español"],["en","English"]]){const b=button(label,()=>chooseAssessmentLanguage(code),"secondary");b.lang=code;b.dataset.assessmentLanguage=code;b.setAttribute("aria-pressed",String(code===language&&dialogMode!=="language"));row.append(b);}return row;}
 function show(mode,outcome){
- dialogMode=mode;dialog.lang=language;dialog.replaceChildren(el("p",t("LEARNING EVIDENCE · EVALUACIÓN","LEARNING EVIDENCE · ASSESSMENT"),"kicker"));
- const title=el("h2",mode==="pre"?t("Antes de comenzar","Before you start"):mode==="pre-review"?t("Corrección de la evaluación inicial","Initial assessment review"):mode==="result"?t("Tu resultado de aprendizaje","Your learning result"):t("Después de la experiencia","After the experience"));title.id="sn-evidence-title";dialog.append(title);
+ if(mode==="language"){dialogMode=mode;dialog.lang="en";dialog.replaceChildren(el("h2","Selecciona el idioma / Choose your language"));dialog.firstChild.id="sn-evidence-title";const es=el("p","Elige el idioma de la formación y de sus evaluaciones.");es.lang="es";const en=el("p","Choose the language of the learning activity and its assessments.");en.lang="en";dialog.append(es,en,languageControls());if(!dialog.open)dialog.showModal();dialog.scrollTop=0;return;}
+ dialogMode=mode;dialog.lang=language;dialog.replaceChildren(el("p",t("EVIDENCIA DE APRENDIZAJE · EVALUACIÓN","LEARNING EVIDENCE · ASSESSMENT"),"kicker"));
+ const title=el("h2",mode==="pre"?t("Antes de comenzar","Before you start"):mode==="pre-review"?t("Corrección de la evaluación inicial","Initial assessment review"):mode==="result"?t("Tu resultado de aprendizaje","Your learning result"):t("Después de la experiencia","After the experience"));title.id="sn-evidence-title";dialog.append(title);if(mode==="pre")dialog.append(languageControls());
  note(t("Respuestas locales, sin nombres ni envío automático. Comparte el resultado solo por el canal autorizado. No introduzcas información de trabajo.","Local responses, no names or automatic transmission. Share results only through an authorised channel. Do not enter work information."));
  if(!storageOK)note(t("El almacenamiento no está disponible. Mantén la página abierta y descarga el resultado antes de salir.","Storage is unavailable. Keep this page open and download the result before leaving."),"notice");
  if(mode==="pre"){
-   if(!config.fixedLanguage){const a=el("div",undefined,"actions");a.append(button("Español",()=>{language="es";session=m.newSession(id,language,uid());show("pre");},"secondary"),button("English",()=>{language="en";session=m.newSession(id,language,uid());show("pre");},"secondary"));dialog.append(a);}
    note(measured?t("Responde cuatro preguntas sin consultar el contenido. No hay nota mínima. Para medir una experiencia nueva, realiza el recorrido desde el principio tras responder; si conservas progreso previo, reinicia el ejercicio cuando sea posible.","Answer four questions without consulting the content. There is no pass score. To measure a new experience, complete the journey from the beginning after answering; if prior progress exists, restart the exercise where possible."):t("La biblioteca es de consulta libre. Solo medimos utilidad y uso declarado, no cambio de conocimientos.","The library is for free exploration. Only usefulness and declared use are measured, not knowledge gain."));
    const f=el("form"),answers=measured?questions(f,"pre"):null;
    submit(f,measured?t("Corregir evaluación inicial","Correct initial assessment"):t("Guardar y empezar","Save and start"),()=>{if(measured){if(!answers.every(Number.isInteger))return;transition({type:"pre",answers});show("pre-review");return;}transition({type:"launch"});seenNonFinal=!terminal();close();check();});dialog.append(f);
@@ -207,7 +213,7 @@ function show(mode,outcome){
  }
  if(!dialog.open)dialog.showModal();dialog.scrollTop=0;
 }
-if(!session||session.pre===null&&measured&&!session.opened){startFresh();}
+if(!session||session.pre===null&&measured&&!session.opened){if(!requestedLanguage){show("language");}else startFresh();}
 else if(session.opened){seenNonFinal=!terminal();eligible=terminal();updateDock();}
 else show(measured&&session.pre?"pre-review":"pre");
 new MutationObserver(check).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:["class","hidden","aria-hidden","data-sn-pilot-complete"]});
